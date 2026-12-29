@@ -31,6 +31,10 @@ pipeline {
                 checkout scm
                 script {
                     env.IMAGE_TAG = sh(script: 'git rev-parse --short=12 HEAD', returnStdout: true).trim()
+                    // `branch 'main'` only works in multibranch jobs (BRANCH_NAME). A plain pipeline job
+                    // sets GIT_BRANCH instead, e.g. "origin/main", so check both.
+                    def branchName = env.BRANCH_NAME ?: env.GIT_BRANCH?.replaceFirst('^origin/', '')
+                    env.IS_MAIN = (branchName == 'main') ? 'true' : 'false'
                 }
             }
         }
@@ -68,10 +72,7 @@ pipeline {
 
         stage('Push image') {
             when {
-                allOf {
-                    branch 'main'
-                    expression { params.DEPLOY && env.REGISTRY }
-                }
+                expression { env.IS_MAIN == 'true' && params.DEPLOY && env.REGISTRY }
             }
             steps {
                 withCredentials([usernamePassword(credentialsId: 'registry-credentials',
@@ -87,10 +88,7 @@ pipeline {
 
         stage('Deploy to Kubernetes') {
             when {
-                allOf {
-                    branch 'main'
-                    expression { params.DEPLOY && env.REGISTRY }
-                }
+                expression { env.IS_MAIN == 'true' && params.DEPLOY && env.REGISTRY }
             }
             steps {
                 withCredentials([file(credentialsId: 'kubeconfig', variable: 'KUBECONFIG')]) {
