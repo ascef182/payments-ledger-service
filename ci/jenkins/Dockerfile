@@ -2,10 +2,11 @@
 # JDK 21 (from the base image), Docker CLI, kubectl and the plugins in plugins.txt.
 FROM jenkins/jenkins:lts-jdk21
 
+ARG TARGETARCH=amd64
 USER root
 RUN apt-get update \
  && apt-get install -y --no-install-recommends docker.io git curl \
- && curl -fsSLo /usr/local/bin/kubectl "https://dl.k8s.io/release/$(curl -fsSL https://dl.k8s.io/release/stable.txt)/bin/linux/amd64/kubectl" \
+ && curl -fsSLo /usr/local/bin/kubectl "https://dl.k8s.io/release/$(curl -fsSL https://dl.k8s.io/release/stable.txt)/bin/linux/${TARGETARCH}/kubectl" \
  && chmod +x /usr/local/bin/kubectl \
  && rm -rf /var/lib/apt/lists/*
 
