@@ -48,8 +48,10 @@ class ReconciliationRepository {
         for (ReconciliationItem item : items) {
             jdbc.sql("""
                             INSERT INTO reconciliation_items (run_id, provider_payment_id, currency, status,
-                                provider_charged, provider_refunded, ledger_charged, ledger_refunded, detail)
-                            VALUES (:runId, :pi, :currency, :status, :pc, :pr, :lc, :lr, :detail)""")
+                                provider_charged, provider_refunded, ledger_charged, ledger_refunded, detail,
+                                settlement_currency, settlement_gross, settlement_fee)
+                            VALUES (:runId, :pi, :currency, :status, :pc, :pr, :lc, :lr, :detail,
+                                :sCurrency, :sGross, :sFee)""")
                     .param("runId", id)
                     .param("pi", item.providerPaymentId())
                     .param("currency", item.currency())
@@ -59,6 +61,9 @@ class ReconciliationRepository {
                     .param("lc", item.ledgerCharged())
                     .param("lr", item.ledgerRefunded())
                     .param("detail", item.detail())
+                    .param("sCurrency", item.settlementCurrency())
+                    .param("sGross", item.settlementGross())
+                    .param("sFee", item.settlementFee())
                     .update();
         }
         return id;
@@ -105,8 +110,9 @@ class ReconciliationRepository {
 
     private List<ReconciliationItem> items(UUID runId) {
         return jdbc.sql("""
-                        SELECT provider_payment_id, currency, status, provider_charged, provider_refunded,
-                               ledger_charged, ledger_refunded, detail
+                        SELECT id, provider_payment_id, currency, status, provider_charged, provider_refunded,
+                               ledger_charged, ledger_refunded, detail,
+                               settlement_currency, settlement_gross, settlement_fee
                           FROM reconciliation_items WHERE run_id = :runId ORDER BY status, provider_payment_id""")
                 .param("runId", runId)
                 .query((rs, n) -> new ReconciliationItem(
@@ -117,7 +123,11 @@ class ReconciliationRepository {
                         (Long) rs.getObject("provider_refunded"),
                         (Long) rs.getObject("ledger_charged"),
                         (Long) rs.getObject("ledger_refunded"),
-                        rs.getString("detail")))
+                        rs.getString("detail"),
+                        rs.getLong("id"),
+                        rs.getString("settlement_currency"),
+                        (Long) rs.getObject("settlement_gross"),
+                        (Long) rs.getObject("settlement_fee")))
                 .list();
     }
 
