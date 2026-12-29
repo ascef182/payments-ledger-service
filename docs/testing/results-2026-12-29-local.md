@@ -1,12 +1,12 @@
 # Manual test results: local Mac, 2026-12-29
 
-Environment: macOS 26.7 on Apple Silicon (arm64), Docker Desktop 29.6 with 8 GB and 8 CPUs, JDK 21.0.13, kind v0.33.0 (kindnet, Kubernetes node image from kind), Stripe CLI 1.57.0 on the test-mode sandbox of the CazaTech account. Commits referenced are on `main` and not pushed.
+Environment: macOS 26.7 on Apple Silicon (arm64), Docker Desktop 29.6 with 8 GB and 8 CPUs, JDK 21.0.13, kind v0.33.0 (kindnet, Kubernetes node image from kind), Stripe CLI 1.57.0 on the test-mode sandbox of the CazaTech account. Commits referenced are on `main`, pushed to `origin` on the day of the test.
 
 ## Automated and build checks
 
 | Check | Result | Notes |
 |---|---|---|
-| `./mvnw verify` | pass | 68 tests (37 unit, 31 integration), 95.6% line and 81.3% branch coverage |
+| `./mvnw verify` | pass | 68 tests when phase 1 ran; 76 tests after the 6.1 fix. Latest run: 95% line and 81% branch coverage |
 | `docker compose up --build` + `scripts/smoke-test.sh` | pass | Compose secret override was broken before commit `c78d5cb` |
 | `docker build ci/jenkins` | pass | Docker CLI and buildx were missing before `a8f01a4` |
 | Jenkins job, build without deploy | pass | After `68e126f` (Testcontainers host override) |
@@ -54,23 +54,32 @@ Also checked on the cluster: read-only root filesystem (`/app` not writable, `/t
 
 ## 6.1 Reconciliation with a real Stripe report
 
-Method: the Reporting API `balance_change_from_activity.itemized.3` is not reachable from the Stripe CLI (it only exposes Sigma `query-runs`) nor from the connected Stripe tools (they route report requests to analytics). The CSV was built from `stripe balance_transactions list` in test mode, with the source expanded. The file lives outside the repo, in the scratchpad. Columns: `balance_transaction_id, created_utc, currency, gross, fee, net, reporting_category, payment_intent_id`. Ten rows.
+**Result: pass after a fix.** Four payments in the report match the ledger. The two that do not match are explained below. Two rounds were run:
 
-Result, upload to `POST /api/v1/reconciliations` with the period of today: `MATCHED` 2, `AMOUNT_MISMATCH` 2, `MISSING_AT_PROVIDER` 2, `MISSING_IN_LEDGER` 0.
+- **Round 1** (before the fix): `MATCHED` 2, `AMOUNT_MISMATCH` 2, `MISSING_AT_PROVIDER` 2. Both USD payments showed `AMOUNT_MISMATCH` because the parser compared BRL settlement amounts with USD ledger amounts. This was a real gap in the design, not a data error.
+- **Round 2** (after the fix, [ADR 7](../adr/0007-reconcile-in-customer-currency.md)): `MATCHED` 4, `AMOUNT_MISMATCH` 0, `MISSING_IN_LEDGER` 0, `MISSING_AT_PROVIDER` 2.
+
+Method: the Reporting API `balance_change_from_activity.itemized.3` is not reachable from the Stripe CLI (it only exposes Sigma `query-runs`) nor from the connected Stripe tools (they route report requests to analytics). The CSV was built from `stripe balance_transactions list` in test mode, with the source expanded. The file lives outside the repo, in the scratchpad. Columns: `balance_transaction_id, created_utc, currency, gross, fee, net, reporting_category, payment_intent_id, customer_facing_amount, customer_facing_currency`. Ten rows. Refund rows carry negative customer amounts, the same sign as `gross`; the matcher uses magnitude, so either sign works.
+
+Sign check against the API: the `refund` object has a positive amount (`re_3Us3vH2…`, 1200 USD) and its balance transaction is negative (`txn_3Us3vH2…`, -6814 BRL).
+
+Round 2, upload to `POST /api/v1/reconciliations` for today:
 
 | Payment | Ledger | Result | Why |
 |---|---|---|---|
-| `pi_3Us5652U9133PASO02WAIh9e` (BRL 59,90, refunded) | BRL | MATCHED | Charge and refund amounts agree |
-| `pi_3Us54Z2U9133PASO0b9vATx5` (BRL 59,90, refunded) | BRL | MATCHED | Charge and refund amounts agree |
-| `pi_3Us3vH2U9133PASO121IKTeU` (US$ 20,00) | USD | AMOUNT_MISMATCH | The report is in the settlement currency, BRL. Charged 11358 BRL, refunded 11357 BRL, against 2000 USD in the ledger |
-| `pi_3Us3vS2U9133PASO0e5oT1wZ` (US$ 20,00) | USD | AMOUNT_MISMATCH | Same cause: the report is in BRL |
-| `pi_3Us56BJy2CmJJKVs0EEca4xH` (BRL, refunded in the ledger) | BRL | MISSING_AT_PROVIDER | Its application fee `fee_1Us56BJy2CmJJKVsvcBx4M7F` exists in this account, but the charge `ch_3Us56BJy2CmJJKVs0M05syId` does not (`resource_missing`). Hypothesis: the payment belongs to a connected account, whose balance is not in this report. Not confirmed |
+| `pi_3Us3vH2U9133PASO121IKTeU` (US$ 20,00, refunded US$ 20,00) | USD | MATCHED | Charged and refunded amounts agree in USD |
+| `pi_3Us3vS2U9133PASO0e5oT1wZ` (US$ 20,00) | USD | MATCHED | Charged amount agrees in USD |
+| `pi_3Us54Z2U9133PASO0b9vATx5` (BRL 59,90, refunded) | BRL | MATCHED | Charge and refund agree |
+| `pi_3Us5652U9133PASO02WAIh9e` (BRL 59,90, refunded) | BRL | MATCHED | Charge and refund agree |
+| `pi_3Us56BJy2CmJJKVs0EEca4xH` (BRL, refunded in the ledger) | BRL | MISSING_AT_PROVIDER | Its application fee `fee_1Us56BJy2CmJJKVsvcBx4M7F` exists in this account, but the charge `ch_3Us56BJy2CmJJKVs0M05syId` does not (`resource_missing`). Hypothesis: the payment was made on a connected account, whose balance is not in this report. Not confirmed |
 | `pi_smoke_*` (US$ 20,00) | USD | MISSING_AT_PROVIDER | Expected: the smoke test writes straight to the database |
+
+The totals in the response are in the settlement currency (`totalsBasis: "settlement"`): BRL gross 6815 after the refunds, fees 1994, net 9365 (the same result in both rounds).
 
 What this shows:
 
 - The three BRL payments that were not made in this session are in the ledger, and two of them are `MATCHED`. The listener forwarded them to the service. So the expectation that other projects' payments would be `MISSING_IN_LEDGER` was wrong for these cases.
-- **Real gap found:** the parser reads `currency` and `gross` from the report, which are in the settlement currency. The ledger stores the presentment currency (the currency the customer paid). For any payment whose presentment currency differs from the account's settlement currency, the match fails by design. The fix needs a decision on which report columns to use: the presentment amount columns of the report, or the charge's own amount. It was not changed here. See the question at the end of the phase report.
+- The payment `pi_3Us56BJy…` is the case the ADR calls out: a payment that the service may have booked to the platform ledger without knowing it came from a connected account. The handler does not read the event's `account` field.
 
 ## Open question
 

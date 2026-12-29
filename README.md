@@ -200,12 +200,20 @@ curl -X POST http://localhost:8080/api/v1/reconciliations \
 
 | Status | Meaning | Typical cause |
 |---|---|---|
-| `MATCHED` | Same charged and refunded amounts, same currency | |
+| `MATCHED` | Same charged and refunded amounts, in the currency the customer paid | |
 | `AMOUNT_MISMATCH` | Both sides know the payment but disagree | Partial capture, a refund event that failed |
 | `MISSING_IN_LEDGER` | Stripe moved money we never booked | Webhook endpoint was down, event is `DEAD` |
 | `MISSING_AT_PROVIDER` | We booked a payment the report does not show for the period | Test data, wrong period, a bug |
 
-Columns are found by name (`balance_transaction_id`, `reporting_category`, `currency`, `gross`, `payment_intent_id`, optional `fee` and `created_utc`). Decimal amounts are converted to minor units with the currency's own number of decimals, rejecting extra precision instead of rounding. The report also returns gross, fees and net per currency. Runs are stored and can be read back later.
+Columns are found by name: `balance_transaction_id`, `reporting_category`, `currency`, `gross` and `payment_intent_id` are required. `fee`, `created_utc`, `customer_facing_amount` and `customer_facing_currency` are optional.
+
+Items are compared in the **currency the customer paid**, which is the currency the ledger stores. Reports in another settlement currency (for example a USD payment settled in BRL) match when the customer-facing columns are present. Without them, a payment paid in another currency is rejected with a message that names the missing column.
+
+The report's `totals` (gross, fees and net per currency) are in the **settlement currency**, and the response says so in `totalsBasis`. Decimal amounts are converted to minor units with the currency's own number of decimals, rejecting extra precision instead of rounding. Runs are stored and can be read back later.
+
+The sample file in `docs/samples` uses made-up `pi_demo_*` IDs, so it only shows `MISSING_IN_LEDGER`. To see `MATCHED`, export the *Balance change from activity (itemized)* report from the Stripe Dashboard in test mode, after making payments through the service.
+
+Payments made on **Stripe Connect connected accounts** are out of scope: they are not reconciled and the event handler does not separate them from the platform's money. See [ADR 7](docs/adr/0007-reconcile-in-customer-currency.md).
 
 ## API
 
@@ -265,7 +273,7 @@ Configuration (environment variables):
 | Variable | Default | Notes |
 |---|---|---|
 | `DB_URL`, `DB_USER`, `DB_PASSWORD` | local PostgreSQL | JDBC URL |
-| `STRIPE_WEBHOOK_SECRETS` | none, **required** | One or more `whsec_...`, comma separated, for rotation |
+| `STRIPE_WEBHOOK_SECRETS` | none, **required** | One or more `whsec_...`, comma separated, for rotation. `docker-compose.yml` falls back to a local development value. |
 | `API_KEYS` | none | `name\|scope1,scope2\|sha256;...`. Create entries with `scripts/new-api-key.sh` |
 | `INBOX_POLLER_ENABLED` | `true` | Disable on platforms that pause CPU between requests |
 | `SPRING_PROFILES_ACTIVE` | `prod` in the image | `prod` switches logs to structured JSON (ECS) |
@@ -304,7 +312,7 @@ Integration tests include the cases that usually break payment systems:
 - raw SQL that tries to write unbalanced books, or edit ledger rows, is rejected by PostgreSQL,
 - every API key scope rule.
 
-Current numbers: 68 tests, about 95% line coverage and 81% branch coverage (JaCoCo report in `target/site/jacoco`).
+Current numbers: 76 tests, about 95% line coverage and 81% branch coverage (JaCoCo report in `target/site/jacoco`).
 
 ## CI/CD
 
@@ -325,7 +333,7 @@ Current numbers: 68 tests, about 95% line coverage and 81% branch coverage (JaCo
 - **Error responses** never include stack traces or internal messages. A rejected signature returns only "Invalid webhook signature"; details go to the log.
 - **Input limits**: 5 MB uploads, 100,000 report rows, validated query parameters, strict currency and amount parsing.
 - **Data integrity in the database**: unique keys for idempotency, check constraints on amounts and statuses, balanced-entry and append-only triggers.
-- **Container**: non-root user (UID 10001), works with a read-only root filesystem, all Linux capabilities dropped and privilege escalation blocked in Kubernetes, `restricted` Pod Security Standard on the namespace, NetworkPolicy limiting traffic to HTTP in and DNS + PostgreSQL out.
+- **Container**: non-root user (UID 10001), works with a read-only root filesystem, all Linux capabilities dropped and privilege escalation blocked in Kubernetes, `restricted` Pod Security Standard on the namespace, NetworkPolicy allowing only port 8080 in, and only DNS and PostgreSQL out.
 - **Secrets** never live in the repository: environment variables locally, Kubernetes Secrets generated from git-ignored files, Google Secret Manager on Cloud Run.
 - **Supply chain**: Dependabot for Maven, Docker and GitHub Actions.
 
@@ -348,6 +356,7 @@ Short records of the main choices and their trade-offs, in [`docs/adr`](docs/adr
 4. [Money as integer minor units](docs/adr/0004-money-as-minor-units.md)
 5. [Hashed API keys with scopes](docs/adr/0005-hashed-api-keys-with-scopes.md)
 6. [Kubernetes as the reference deployment, Cloud Run for the public demo](docs/adr/0006-deployment-targets.md)
+7. [Reconcile in the customer's currency; Stripe Connect out of scope](docs/adr/0007-reconcile-in-customer-currency.md)
 
 ## Limitations and next steps
 
@@ -356,6 +365,7 @@ Short records of the main choices and their trade-offs, in [`docs/adr`](docs/adr
 - **Outbound notifications** to the products (for example "payment succeeded") through a transactional outbox, written in the same transaction as the ledger entry.
 - **Disputes and payouts** (`charge.dispute.*`, `payout.*`) are stored but not booked.
 - **Per-product API keys** restricted to their own data (today scopes are global).
+- **Stripe Connect** is out of scope. Events with an `account` field are booked to the platform ledger without being identified, and their balances are not reconciled. See [ADR 7](docs/adr/0007-reconcile-in-customer-currency.md).
 
 ## License
 
