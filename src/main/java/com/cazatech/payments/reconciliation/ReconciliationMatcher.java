@@ -1,0 +1,86 @@
+package com.cazatech.payments.reconciliation;
+
+import com.cazatech.payments.payment.Payment;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * Pure comparison logic, kept free of I/O so it is easy to unit test.
+ *
+ * <p>For each payment intent in the report we add up the {@code charge} rows (money in) and
+ * the {@code refund} rows (money out, negative in the report) and compare them with what the
+ * ledger recorded for the same payment.
+ */
+final class ReconciliationMatcher {
+
+    private ReconciliationMatcher() {
+    }
+
+    static List<ReconciliationItem> match(Collection<ProviderTransaction> rows,
+                                          Map<String, Payment> ledgerByPaymentIntent,
+                                          Collection<Payment> ledgerInPeriod) {
+        Map<String, Aggregate> provider = new LinkedHashMap<>();
+        for (ProviderTransaction row : rows) {
+            if (row.paymentIntentId() == null) {
+                continue;
+            }
+            Aggregate agg = provider.computeIfAbsent(row.paymentIntentId(), k -> new Aggregate(row.currency()));
+            switch (row.category()) {
+                case "charge", "payment" -> agg.charged += row.gross();
+                case "refund", "payment_refund" -> agg.refunded += -row.gross();
+                default -> { }
+            }
+            if (!agg.currency.equals(row.currency())) {
+                agg.mixedCurrency = true;
+            }
+        }
+
+        List<ReconciliationItem> items = new ArrayList<>();
+        provider.forEach((pi, agg) -> items.add(compare(pi, agg, ledgerByPaymentIntent.get(pi))));
+
+        for (Payment payment : ledgerInPeriod) {
+            if (!provider.containsKey(payment.providerPaymentId())) {
+                items.add(new ReconciliationItem(payment.providerPaymentId(), payment.currency(),
+                        ReconciliationStatus.MISSING_AT_PROVIDER, null, null, payment.amount(),
+                        payment.refundedAmount(), "recorded in the ledger but not in the provider report"));
+            }
+        }
+        items.sort(Comparator.comparing(ReconciliationItem::status).thenComparing(ReconciliationItem::providerPaymentId));
+        return items;
+    }
+
+    private static ReconciliationItem compare(String pi, Aggregate agg, Payment payment) {
+        if (payment == null) {
+            return new ReconciliationItem(pi, agg.currency, ReconciliationStatus.MISSING_IN_LEDGER,
+                    agg.charged, agg.refunded, null, null, "in the provider report but not in the ledger");
+        }
+        List<String> problems = new ArrayList<>();
+        if (agg.mixedCurrency || !agg.currency.equals(payment.currency())) {
+            problems.add("currency: provider " + agg.currency + ", ledger " + payment.currency());
+        }
+        if (agg.charged != payment.amount()) {
+            problems.add("charged: provider " + agg.charged + ", ledger " + payment.amount());
+        }
+        if (agg.refunded != payment.refundedAmount()) {
+            problems.add("refunded: provider " + agg.refunded + ", ledger " + payment.refundedAmount());
+        }
+        ReconciliationStatus status = problems.isEmpty() ? ReconciliationStatus.MATCHED : ReconciliationStatus.AMOUNT_MISMATCH;
+        return new ReconciliationItem(pi, payment.currency(), status, agg.charged, agg.refunded,
+                payment.amount(), payment.refundedAmount(), problems.isEmpty() ? null : String.join("; ", problems));
+    }
+
+    private static final class Aggregate {
+        final String currency;
+        long charged;
+        long refunded;
+        boolean mixedCurrency;
+
+        Aggregate(String currency) {
+            this.currency = currency;
+        }
+    }
+}
