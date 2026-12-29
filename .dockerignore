@@ -1,0 +1,10 @@
+target/
+.git/
+.github/
+.idea/
+.vscode/
+k8s/
+docs/
+*.md
+Jenkinsfile
+docker-compose*.yml

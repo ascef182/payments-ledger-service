@@ -1,0 +1,38 @@
+# Local run: PostgreSQL + the service. Secrets here are throwaway local values.
+#   docker compose up --build
+#   ./scripts/send-test-webhook.sh payment_intent.succeeded
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: payments
+      POSTGRES_USER: payments
+      POSTGRES_PASSWORD: payments
+    ports:
+      - "5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U payments -d payments"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+
+  app:
+    build: .
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DB_URL: jdbc:postgresql://postgres:5432/payments
+      DB_USER: payments
+      DB_PASSWORD: payments
+      SPRING_PROFILES_ACTIVE: default
+      STRIPE_WEBHOOK_SECRETS: whsec_local_dev_only
+      # local-read-key (payments:read) and local-admin-key (all scopes); see scripts/new-api-key.sh
+      API_KEYS: "local-reader|payments:read|c4b84eb70f7e66f2782577f721705e97bebce7e09f3206cb31dad305e94a3a2e;local-admin|payments:read,payments:write,metrics:read|4ab7b7cd7a009307f975da639ffcb2f104e371d271e936dab005ee993474b81d"
+    ports:
+      - "8080:8080"
+
+volumes:
+  pgdata:

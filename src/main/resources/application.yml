@@ -52,7 +52,11 @@ info:
     description: Payments webhook inbox, double-entry ledger and reconciliation
 
 springdoc:
+  # Public on purpose: the API description is part of the portfolio. Data still needs an API key.
+  api-docs:
+    enabled: true
   swagger-ui:
+    enabled: true
     path: /swagger-ui.html
     operations-sorter: method
 
