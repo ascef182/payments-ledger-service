@@ -39,6 +39,10 @@ management:
       probes:
         enabled: true
       show-details: never
+      group:
+        # Not ready without a database; liveness stays independent so pods are not restarted for a DB outage.
+        readiness:
+          include: readinessState,db
   info:
     env:
       enabled: true
