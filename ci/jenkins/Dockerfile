@@ -19,5 +19,7 @@ COPY plugins.txt /usr/share/jenkins/ref/plugins.txt
 RUN jenkins-plugin-cli --plugin-file /usr/share/jenkins/ref/plugins.txt
 
 COPY casc.yaml /var/jenkins_home/casc.yaml
+# Testcontainers runs in the host's Docker, so it must reach the published ports through the host, not this container.
 ENV CASC_JENKINS_CONFIG=/var/jenkins_home/casc.yaml \
-    JAVA_OPTS="-Djenkins.install.runSetupWizard=false -Dhudson.plugins.git.GitSCM.ALLOW_LOCAL_CHECKOUT=true"
+    JAVA_OPTS="-Djenkins.install.runSetupWizard=false -Dhudson.plugins.git.GitSCM.ALLOW_LOCAL_CHECKOUT=true" \
+    TESTCONTAINERS_HOST_OVERRIDE=host.docker.internal

@@ -5,3 +5,4 @@ git
 junit
 credentials-binding
 pipeline-model-definition
+plain-credentials

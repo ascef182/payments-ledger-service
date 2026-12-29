@@ -1,4 +1,6 @@
-# Jenkins Configuration as Code: one admin user and one pipeline job that reads the Jenkinsfile.
+# Jenkins Configuration as Code: one admin user, the credentials and variables the Jenkinsfile expects,
+# and one pipeline job that reads the Jenkinsfile.
+# Every ${VAR} below comes from the environment of the container (see ci/jenkins/README.md). No secret lives in this file.
 jenkins:
   systemMessage: "Local Jenkins for payments-ledger-service"
   numExecutors: 2
@@ -9,6 +11,27 @@ jenkins:
         - id: admin
           password: "${JENKINS_ADMIN_PASSWORD}"
   authorizationStrategy: loggedInUsersCanDoAnything
+  globalNodeProperties:
+    - envVars:
+        env:
+          # Where the Jenkinsfile pushes images; a local registry on the host (see scripts/kind-up.sh).
+          - key: REGISTRY
+            value: "localhost:5001"
+credentials:
+  system:
+    domainCredentials:
+      - credentials:
+          - usernamePassword:
+              scope: GLOBAL
+              id: registry-credentials
+              username: "${REGISTRY_USER}"
+              password: "${REGISTRY_PASSWORD}"
+          - file:
+              scope: GLOBAL
+              id: kubeconfig
+              fileName: kubeconfig
+              # base64 of `kind get kubeconfig --internal`; passed in the environment, never stored in the repo.
+              secretBytes: "${KUBECONFIG_B64}"
 jobs:
   - script: |
       pipelineJob('payments-ledger-service') {
