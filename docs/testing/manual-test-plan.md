@@ -81,3 +81,21 @@ Record for each case: date, environment, result (pass/fail), notes.
 | 7.2 | Port-forward and run `./scripts/smoke-test.sh` | `OK` |
 | 7.3 | Start a load generator **inside the cluster** (a pod outside the `payments` namespace that loops over `curl` against `http://payments-ledger-service.payments.svc`), then `kubectl -n payments delete pod <one app pod>` | No failed requests; the replacement pod becomes ready. A port-forward cannot be used for this: it is tied to one pod, and deleting that pod breaks it. The load above only reads (GET), so webhooks are not covered by it |
 | 7.4 | `kubectl -n payments set image deployment/payments-ledger-service app=payments-ledger-service:does-not-exist` | Rollout does not complete, old pods keep serving; `kubectl rollout undo` restores it |
+
+## 8. AI explanations (paid calls: run only with explicit approval)
+
+Each call to Claude costs money. Before running section 8 against the real API, check the expected cost per call in the pricing section of ADR 8 and the README, and approve it. Do not paste the key into chat or into any file: export it in your terminal.
+
+| # | Steps | Expected |
+|---|---|---|
+| 8.0 | Confirm the feature is off first: `POST .../items/{itemId}/explanation` with `local-admin-key` on a non-`MATCHED` item | `503`, detail says `app.ai.enabled=false` |
+| 8.1 | `export ANTHROPIC_API_KEY=...` in the terminal, then `APP_AI_ENABLED=true docker compose up -d app` | The service starts |
+| 8.2 | Use the run from section 6.1 and list its items with `GET /api/v1/reconciliations/{runId}`. Take the two `MISSING_AT_PROVIDER` items | Two item ids |
+| 8.3 | `POST .../items/{itemId}/explanation` for the first item, then for the second | `200`, `cached: false`, `explanation` has the four fields, `facts` shows the report period and no names or emails |
+| 8.4 | Repeat the call for the first item | `200`, `cached: true`, the same `explanation`, and no new row in `reconciliation_explanations` (`docker compose exec postgres psql -U payments -d payments -c "SELECT count(*) FROM reconciliation_explanations"`) |
+| 8.5 | `GET /actuator/prometheus` with `local-admin-key` | `payments_ai_explanations_total{outcome="accepted"}` and `cached` are present, and `payments_ai_tokens_total` shows input and output counts |
+| 8.6 | Ask for a `MATCHED` item | `400`, `only items that are not MATCHED can be explained` |
+| 8.7 | Ask with `local-reader-key` (no `reconciliation:explain`) | `403` |
+| 8.8 | Stop the service and turn the feature off again (`docker compose up -d app` without `APP_AI_ENABLED`) | Back to `503` on step 8.0 |
+
+Record in [the results file](results-2026-12-29-local.md): the measured input and output tokens for each call, the cost per call from those tokens at the prices in ADR 8, and any deviation.

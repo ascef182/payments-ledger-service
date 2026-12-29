@@ -13,6 +13,7 @@ It is the payments backbone for three small SaaS products I run (`bladiq`, `drag
 - [How a webhook becomes a ledger entry](#how-a-webhook-becomes-a-ledger-entry)
 - [The ledger](#the-ledger)
 - [Reconciliation](#reconciliation)
+- [AI explanations](#ai-explanations)
 - [API](#api)
 - [Running it](#running-it)
 - [Testing](#testing)
@@ -215,6 +216,40 @@ The sample file in `docs/samples` uses made-up `pi_demo_*` IDs, so it only shows
 
 Payments made on **Stripe Connect connected accounts** are out of scope: they are not reconciled and the event handler does not separate them from the platform's money. See [ADR 7](docs/adr/0007-reconcile-in-customer-currency.md).
 
+## AI explanations
+
+An operator looking at a reconciliation item that is not `MATCHED` can ask why, and what to check next. The service collects the facts for that item and asks Claude (`claude-opus-5-6`, through Spring AI) for a short explanation. The model never decides anything and never changes data.
+
+```bash
+curl -X POST http://localhost:8080/api/v1/reconciliations/$RUN_ID/items/$ITEM_ID/explanation \
+  -H "X-API-Key: <key with reconciliation:explain>"
+```
+
+```mermaid
+flowchart TD
+    A[Operator asks for an explanation] --> B{Scope reconciliation:explain?}
+    B -- no --> X1[403 Forbidden]
+    B -- yes --> C{app.ai.enabled?}
+    C -- no --> X2[503 Service Unavailable]
+    C -- yes --> D[Collect facts: item, amounts, deltas, period, inbox events]
+    D --> E{Cached answer for these facts?}
+    E -- yes --> R[Return cached explanation with the facts]
+    E -- no --> F{Daily limit reached?}
+    F -- yes --> X3[429 Too Many Requests]
+    F -- no --> G[Call claude-opus-5-6]
+    G --> H{One valid JSON object?}
+    H -- no, refusal, cut off, or invalid --> X4[502 Bad Gateway, call recorded]
+    H -- yes --> S[Store answer, return it with the facts]
+```
+
+The response always includes the **facts** the explanation was based on, so it can be checked: status, payment intent, ledger and provider amounts, deltas, settlement amounts, report period and inbox events. Only ids, amounts, currencies, statuses and timestamps are sent, plus the first 200 characters of an inbox event's last error. No names, emails or card data.
+
+The explanation has a fixed shape: `summary`, `likelyCause` (one of a fixed list, `UNKNOWN` when the facts do not support a cause), `suggestedActions` and `confidence` (`LOW`, `MEDIUM`, `HIGH`). Output that does not match that shape is rejected with `502`, never shown.
+
+**Off by default.** Set `APP_AI_ENABLED=true` and `ANTHROPIC_API_KEY` in the environment to enable it. The key is read from the environment only and is never stored in the repository. Each explanation is cached per item, model and facts, so asking again for unchanged facts costs nothing. `app.ai.daily-limit` (default 50) caps the paid calls per day (UTC).
+
+Cost per call is measured in the manual test plan (section 8) and recorded in [the results file](docs/testing/results-2026-12-29-local.md). Prices come from Anthropic's pricing page for Opus 5.6: US$ 4 per million input tokens and US$ 20 per million output tokens. See [ADR 8](docs/adr/0008-ai-explains-never-decides.md).
+
 ## API
 
 Interactive documentation: `/swagger-ui.html` (OpenAPI at `/v3/api-docs`).
@@ -233,6 +268,7 @@ Interactive documentation: `/swagger-ui.html` (OpenAPI at `/v3/api-docs`).
 | `POST` | `/api/v1/inbox/drain?max=100` | `payments:write` | Process due events now |
 | `POST` | `/api/v1/reconciliations` | `payments:write` | Upload a report (multipart `file`) |
 | `GET` | `/api/v1/reconciliations[/{id}]` | `payments:read` | Stored runs |
+| `POST` | `/api/v1/reconciliations/{runId}/items/{itemId}/explanation` | `reconciliation:explain` | AI explanation of a non-`MATCHED` item (costs money, off by default) |
 | `GET` | `/actuator/health/{liveness,readiness}` | public | Probes |
 | `GET` | `/actuator/prometheus` | `metrics:read` | Metrics |
 
@@ -357,6 +393,7 @@ Short records of the main choices and their trade-offs, in [`docs/adr`](docs/adr
 5. [Hashed API keys with scopes](docs/adr/0005-hashed-api-keys-with-scopes.md)
 6. [Kubernetes as the reference deployment, Cloud Run for the public demo](docs/adr/0006-deployment-targets.md)
 7. [Reconcile in the customer's currency; Stripe Connect out of scope](docs/adr/0007-reconcile-in-customer-currency.md)
+8. [The AI explains reconciliation items; it never decides and never writes](docs/adr/0008-ai-explains-never-decides.md)
 
 ## Limitations and next steps
 

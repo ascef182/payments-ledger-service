@@ -1,6 +1,11 @@
 spring:
   application:
     name: payments-ledger-service
+  ai:
+    anthropic:
+      # From the environment only. Never put the key in this file or in a Compose file.
+      api-key: ${ANTHROPIC_API_KEY:}
+      timeout: 30s
   threads:
     virtual:
       enabled: true
@@ -81,6 +86,14 @@ app:
   security:
     # name|scopes|sha256(key);... Generate entries with scripts/new-api-key.sh
     api-keys: ${API_KEYS:}
+  ai:
+    # Every explanation costs money, so the feature is off unless switched on. The model only explains
+    # the facts it is given; it never changes data. See docs/adr/0008-ai-explains-only.md.
+    enabled: false
+    model: claude-opus-5-6
+    daily-limit: 50
+    max-tokens: 2000
+    timeout: 30s
 
 logging:
   level:

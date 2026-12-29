@@ -28,6 +28,7 @@ public abstract class IntegrationTest {
     public static final String SECRET = "whsec_test_primary";
     public static final String READ_KEY = "test-read-key";
     public static final String ADMIN_KEY = "test-admin-key";
+    public static final String EXPLAIN_KEY = "test-explain-key";
 
     @ServiceConnection
     static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:17-alpine");
@@ -46,7 +47,8 @@ public abstract class IntegrationTest {
     void cleanDatabase() {
         // TRUNCATE does not fire the row-level append-only triggers, which is what we want in tests.
         jdbc.sql("""
-                TRUNCATE reconciliation_items, reconciliation_runs, ledger_lines, journal_entries,
+                TRUNCATE reconciliation_explanations, reconciliation_items, reconciliation_runs, ledger_lines,
+                         journal_entries,
                          accounts, payments, inbox_events RESTART IDENTITY CASCADE""").update();
     }
 

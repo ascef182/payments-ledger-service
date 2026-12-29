@@ -22,6 +22,7 @@ import tools.jackson.databind.ObjectMapper;
  *   <li>health probes and API docs: anyone</li>
  *   <li>{@code GET /api/**}: API key with scope {@code payments:read}</li>
  *   <li>other {@code /api/**} calls: API key with scope {@code payments:write}</li>
+ *   <li>AI reconciliation explanations (POST): scope {@code reconciliation:explain}, because each call costs money</li>
  *   <li>Prometheus metrics: scope {@code metrics:read}</li>
  *   <li>everything else: denied</li>
  * </ul>
@@ -49,6 +50,8 @@ class SecurityConfig {
                         .requestMatchers("/v3/api-docs", "/v3/api-docs/**", "/swagger-ui.html", "/swagger-ui/**").permitAll()
                         .requestMatchers("/actuator/prometheus").hasAuthority("SCOPE_metrics:read")
                         .requestMatchers(HttpMethod.GET, "/api/**").hasAuthority("SCOPE_payments:read")
+                        .requestMatchers(HttpMethod.POST, "/api/v1/reconciliations/*/items/*/explanation")
+                                .hasAuthority("SCOPE_reconciliation:explain")
                         .requestMatchers("/api/**").hasAuthority("SCOPE_payments:write")
                         .requestMatchers("/error").permitAll()
                         .anyRequest().denyAll());

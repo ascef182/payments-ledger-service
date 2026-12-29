@@ -30,6 +30,7 @@ final class ReconciliationMatcher {
                 continue;
             }
             Aggregate agg = provider.computeIfAbsent(row.paymentIntentId(), k -> new Aggregate(row.customerCurrency()));
+            agg.addSettlement(row);
             switch (row.category()) {
                 case "charge", "payment" -> agg.charged += row.customerAmount();
                 // Refund rows are negative in the report, but the sign is not relied on: the amount is
@@ -49,7 +50,8 @@ final class ReconciliationMatcher {
             if (!provider.containsKey(payment.providerPaymentId())) {
                 items.add(new ReconciliationItem(payment.providerPaymentId(), payment.currency(),
                         ReconciliationStatus.MISSING_AT_PROVIDER, null, null, payment.amount(),
-                        payment.refundedAmount(), "recorded in the ledger but not in the provider report"));
+                        payment.refundedAmount(), "recorded in the ledger but not in the provider report",
+                        null, null, null, null));
             }
         }
         items.sort(Comparator.comparing(ReconciliationItem::status).thenComparing(ReconciliationItem::providerPaymentId));
@@ -59,7 +61,8 @@ final class ReconciliationMatcher {
     private static ReconciliationItem compare(String pi, Aggregate agg, Payment payment) {
         if (payment == null) {
             return new ReconciliationItem(pi, agg.currency, ReconciliationStatus.MISSING_IN_LEDGER,
-                    agg.charged, agg.refunded, null, null, "in the provider report but not in the ledger");
+                    agg.charged, agg.refunded, null, null, "in the provider report but not in the ledger",
+                    null, agg.settlementCurrency(), agg.settlementGross(), agg.settlementFee());
         }
         List<String> problems = new ArrayList<>();
         if (agg.mixedCurrency || !agg.currency.equals(payment.currency())) {
@@ -73,7 +76,8 @@ final class ReconciliationMatcher {
         }
         ReconciliationStatus status = problems.isEmpty() ? ReconciliationStatus.MATCHED : ReconciliationStatus.AMOUNT_MISMATCH;
         return new ReconciliationItem(pi, payment.currency(), status, agg.charged, agg.refunded,
-                payment.amount(), payment.refundedAmount(), problems.isEmpty() ? null : String.join("; ", problems));
+                payment.amount(), payment.refundedAmount(), problems.isEmpty() ? null : String.join("; ", problems),
+                null, agg.settlementCurrency(), agg.settlementGross(), agg.settlementFee());
     }
 
     private static final class Aggregate {
@@ -81,9 +85,36 @@ final class ReconciliationMatcher {
         long charged;
         long refunded;
         boolean mixedCurrency;
+        private String settlement;
+        private long settlementGross;
+        private long settlementFee;
+        private boolean mixedSettlement;
 
         Aggregate(String currency) {
             this.currency = currency;
+        }
+
+        void addSettlement(ProviderTransaction row) {
+            if (settlement == null) {
+                settlement = row.currency();
+            } else if (!settlement.equals(row.currency())) {
+                mixedSettlement = true;
+            }
+            settlementGross += row.gross();
+            settlementFee += row.fee();
+        }
+
+        /** Null when the rows of this payment intent mix settlement currencies, which is not reported as a number. */
+        String settlementCurrency() {
+            return mixedSettlement ? null : settlement;
+        }
+
+        Long settlementGross() {
+            return mixedSettlement ? null : settlementGross;
+        }
+
+        Long settlementFee() {
+            return mixedSettlement ? null : settlementFee;
         }
     }
 }
