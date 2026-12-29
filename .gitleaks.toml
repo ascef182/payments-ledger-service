@@ -1,0 +1,9 @@
+# Secret scanning configuration (gitleaks). Keeps the default rules.
+title = "payments-ledger-service"
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Throwaway API keys for a local instance only, documented in docker-compose.yml and the README. Production keys are never in the repository."
+regexes = ['''local-(read|admin)-key''']
