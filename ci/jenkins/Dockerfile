@@ -1,12 +1,14 @@
 # A local Jenkins that can run this repository's Jenkinsfile:
-# JDK 21 (from the base image), Docker CLI, kubectl and the plugins in plugins.txt.
+# JDK 21 (from the base image), Docker CLI + buildx (talking to the host's daemon), kubectl and the plugins in plugins.txt.
 FROM jenkins/jenkins:lts-jdk21
 
-ARG TARGETARCH=amd64
 USER root
+# docker-cli is the client only; docker.io would also install a daemon. buildx is needed for `RUN --mount` in the Dockerfile.
+# The architecture comes from dpkg, so the kubectl download matches the machine (arm64 on Apple Silicon, amd64 elsewhere).
 RUN apt-get update \
- && apt-get install -y --no-install-recommends docker.io git curl \
- && curl -fsSLo /usr/local/bin/kubectl "https://dl.k8s.io/release/$(curl -fsSL https://dl.k8s.io/release/stable.txt)/bin/linux/${TARGETARCH}/kubectl" \
+ && apt-get install -y --no-install-recommends docker-cli docker-buildx git curl ca-certificates \
+ && arch="$(dpkg --print-architecture)" \
+ && curl -fsSLo /usr/local/bin/kubectl "https://dl.k8s.io/release/$(curl -fsSL https://dl.k8s.io/release/stable.txt)/bin/linux/${arch}/kubectl" \
  && chmod +x /usr/local/bin/kubectl \
  && rm -rf /var/lib/apt/lists/*
 
