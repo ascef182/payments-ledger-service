@@ -1,0 +1,11 @@
+app:
+  stripe:
+    webhook-secrets: whsec_test_primary,whsec_test_rotated
+  inbox:
+    poller-enabled: false
+    base-backoff: 1ms
+    max-backoff: 10ms
+    max-attempts: 3
+  security:
+    # keys: "test-read-key" (payments:read) and "test-admin-key" (payments:read, payments:write, metrics:read)
+    api-keys: "reader|payments:read|1fe7a77d2fca400ab2b506da2b5c7a0bc9ab21853ba6ad65c049915ff64dfabb;admin|payments:read,payments:write,metrics:read|944650a7cd0f9e14d5c4fb15edbffb7fa45fb9ed36a4fa9be3d7e5476ae51bd9"
