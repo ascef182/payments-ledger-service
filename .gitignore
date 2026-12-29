@@ -8,3 +8,4 @@ target/
 .env.*
 !.env.example
 k8s/overlays/kind/secrets.env
+k8s/overlays/kind/postgres.env
