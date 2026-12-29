@@ -52,6 +52,26 @@ Also checked on the cluster: read-only root filesystem (`/app` not writable, `/t
 - Cloud Run and everything after phase 1.
 - A reconciliation file with the service's own payment IDs, to see `MATCHED`.
 
+## 6.1 Reconciliation with a real Stripe report
+
+Method: the Reporting API `balance_change_from_activity.itemized.3` is not reachable from the Stripe CLI (it only exposes Sigma `query-runs`) nor from the connected Stripe tools (they route report requests to analytics). The CSV was built from `stripe balance_transactions list` in test mode, with the source expanded. The file lives outside the repo, in the scratchpad. Columns: `balance_transaction_id, created_utc, currency, gross, fee, net, reporting_category, payment_intent_id`. Ten rows.
+
+Result, upload to `POST /api/v1/reconciliations` with the period of today: `MATCHED` 2, `AMOUNT_MISMATCH` 2, `MISSING_AT_PROVIDER` 2, `MISSING_IN_LEDGER` 0.
+
+| Payment | Ledger | Result | Why |
+|---|---|---|---|
+| `pi_3Us5652U9133PASO02WAIh9e` (BRL 59,90, refunded) | BRL | MATCHED | Charge and refund amounts agree |
+| `pi_3Us54Z2U9133PASO0b9vATx5` (BRL 59,90, refunded) | BRL | MATCHED | Charge and refund amounts agree |
+| `pi_3Us3vH2U9133PASO121IKTeU` (US$ 20,00) | USD | AMOUNT_MISMATCH | The report is in the settlement currency, BRL. Charged 11358 BRL, refunded 11357 BRL, against 2000 USD in the ledger |
+| `pi_3Us3vS2U9133PASO0e5oT1wZ` (US$ 20,00) | USD | AMOUNT_MISMATCH | Same cause: the report is in BRL |
+| `pi_3Us56BJy2CmJJKVs0EEca4xH` (BRL, refunded in the ledger) | BRL | MISSING_AT_PROVIDER | Its application fee `fee_1Us56BJy2CmJJKVsvcBx4M7F` exists in this account, but the charge `ch_3Us56BJy2CmJJKVs0M05syId` does not (`resource_missing`). Hypothesis: the payment belongs to a connected account, whose balance is not in this report. Not confirmed |
+| `pi_smoke_*` (US$ 20,00) | USD | MISSING_AT_PROVIDER | Expected: the smoke test writes straight to the database |
+
+What this shows:
+
+- The three BRL payments that were not made in this session are in the ledger, and two of them are `MATCHED`. The listener forwarded them to the service. So the expectation that other projects' payments would be `MISSING_IN_LEDGER` was wrong for these cases.
+- **Real gap found:** the parser reads `currency` and `gross` from the report, which are in the settlement currency. The ledger stores the presentment currency (the currency the customer paid). For any payment whose presentment currency differs from the account's settlement currency, the match fails by design. The fix needs a decision on which report columns to use: the presentment amount columns of the report, or the charge's own amount. It was not changed here. See the question at the end of the phase report.
+
 ## Open question
 
 Three BRL payments (`pi_3Us5652U9133PASO02WAIh9e`, `pi_3Us54Z2U9133PASO0b9vATx5`, `pi_3Us56BJy2CmJJKVs0EEca4xH`), created around 15:24 and 15:26 local time, were not made by this session. They are fully refunded in the test account. The owner has not yet said who created them.
