@@ -1,0 +1,10 @@
+target/
+*.iml
+.idea/
+.vscode/
+.DS_Store
+*.log
+.env
+.env.*
+!.env.example
+k8s/overlays/kind/secrets.env
