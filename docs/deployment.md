@@ -18,6 +18,15 @@ kubectl -n payments port-forward svc/payments-ledger-service 8080:80
 ./scripts/smoke-test.sh
 ```
 
+What was observed on a fresh local cluster (2026-12-29, Docker Desktop on Apple Silicon):
+
+- **First start restarts the app pods once.** The app starts before PostgreSQL accepts connections; Flyway fails (`flywayInitializer`), the process exits and the kubelet restarts it. It then starts normally. This is expected, and the restart count shows it. A managed database that is already up does not show it.
+- **The HPA does not scale on kind.** `k8s/base/hpa.yaml` needs metrics-server, which the kind overlay does not install, so CPU metrics stay unknown. Replicas stay at 2.
+- **NetworkPolicy is enforced on kind.** Checked with a control pod: a pod outside the policy reaches the Kubernetes API on 443, the app pod does not, and the app pod still reaches PostgreSQL on 5432.
+- **`kubectl rollout undo` does not update the `last-applied-configuration` annotation.** kubectl warns about it. If someone later runs `kubectl apply -k`, the manifests in git win again, so do the same change in git.
+
+Images for the cluster come from a local registry: `scripts/kind-up.sh` runs `registry:2` on `localhost:5001` and the cluster mirrors that name into its nodes (`k8s/overlays/kind/kind-cluster.yaml`). The Jenkins pipeline pushes there and deploys; see [ci/jenkins/README.md](../ci/jenkins/README.md).
+
 `k8s/base` is environment-neutral. An overlay per environment sets the namespace, image and secrets. The kind overlay also runs PostgreSQL as a StatefulSet; real environments use a managed database.
 
 Rolling updates use `maxUnavailable: 0`, so capacity never drops during a deploy. A `preStop` pause and Spring Boot's graceful shutdown let in-flight requests finish. Because webhook processing is idempotent and claimed with `SKIP LOCKED`, old and new pods can safely run side by side during a rollout.

@@ -253,7 +253,9 @@ curl -H "X-API-Key: local-read-key" localhost:8080/api/v1/ledger/trial-balance
 With real Stripe test-mode events, using the [Stripe CLI](https://docs.stripe.com/stripe-cli):
 
 ```bash
-stripe listen --forward-to localhost:8080/webhooks/stripe   # prints a whsec_... secret
+# `--events` is required by the Stripe CLI (1.57+). Only the events the service handles are forwarded.
+stripe listen --forward-to localhost:8080/webhooks/stripe \
+  --events payment_intent.succeeded,payment_intent.payment_failed,charge.refunded   # prints a whsec_... secret
 STRIPE_WEBHOOK_SECRETS=whsec_... docker compose up --build
 stripe trigger payment_intent.succeeded --add "payment_intent:metadata[product]=bladiq"
 ```
@@ -271,9 +273,12 @@ Configuration (environment variables):
 Kubernetes (local cluster with [kind](https://kind.sigs.k8s.io/)):
 
 ```bash
-./scripts/kind-up.sh
+./scripts/kind-up.sh                                   # cluster + local registry on localhost:5001 + the app
 kubectl -n payments port-forward svc/payments-ledger-service 8080:80
+./scripts/smoke-test.sh
 ```
+
+The local Jenkins in [`ci/jenkins`](ci/jenkins) pushes to that registry and deploys to this cluster, with automatic rollback. Run `docker compose down` or `kind delete cluster --name payments` when you are done.
 
 Deployment details for Kubernetes and Google Cloud Run: [docs/deployment.md](docs/deployment.md).
 
