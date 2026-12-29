@@ -5,7 +5,13 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 overlay=k8s/overlays/kind
 
+# Local registry for images pushed from Jenkins (localhost:5001, mirrored into the nodes by kind-cluster.yaml).
+docker inspect -f '{{.State.Running}}' kind-registry 2>/dev/null | grep -qx true \
+  || docker run -d --restart=always -p 127.0.0.1:5001:5000 --name kind-registry registry:2 >/dev/null
+
 kind get clusters | grep -qx payments || kind create cluster --config "$overlay/kind-cluster.yaml"
+# The nodes reach the registry by its container name on the kind network.
+docker network connect kind kind-registry 2>/dev/null || true
 [ -f "$overlay/secrets.env" ] || cp "$overlay/secrets.env.example" "$overlay/secrets.env"
 [ -f "$overlay/postgres.env" ] || cp "$overlay/postgres.env.example" "$overlay/postgres.env"
 # keep the app's DB password in sync with postgres.env

@@ -3,3 +3,9 @@ apiVersion: kind.x-k8s.io/v1alpha4
 name: payments
 nodes:
   - role: control-plane
+containerdConfigPatches:
+  # Images pushed to localhost:5001 (the registry container from scripts/kind-up.sh) are pulled from it
+  # by the nodes, which see localhost as themselves. Standard kind local-registry setup.
+  - |-
+    [plugins."io.containerd.grpc.v1.cri".registry.mirrors."localhost:5001"]
+      endpoint = ["http://kind-registry:5000"]
