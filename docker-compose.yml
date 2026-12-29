@@ -28,7 +28,8 @@ services:
       DB_USER: payments
       DB_PASSWORD: payments
       SPRING_PROFILES_ACTIVE: default
-      STRIPE_WEBHOOK_SECRETS: whsec_local_dev_only
+      # Override from the shell with the secret printed by `stripe listen`; defaults to a throwaway value.
+      STRIPE_WEBHOOK_SECRETS: ${STRIPE_WEBHOOK_SECRETS:-whsec_local_dev_only}
       # local-read-key (payments:read) and local-admin-key (all scopes); see scripts/new-api-key.sh
       API_KEYS: "local-reader|payments:read|c4b84eb70f7e66f2782577f721705e97bebce7e09f3206cb31dad305e94a3a2e;local-admin|payments:read,payments:write,metrics:read|4ab7b7cd7a009307f975da639ffcb2f104e371d271e936dab005ee993474b81d"
     ports:
