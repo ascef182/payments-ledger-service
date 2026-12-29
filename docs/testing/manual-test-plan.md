@@ -26,11 +26,11 @@ Record for each case: date, environment, result (pass/fail), notes.
 | # | Steps | Expected |
 |---|---|---|
 | 2.1 | `stripe trigger payment_intent.succeeded --add "payment_intent:metadata[product]=bladiq"` | CLI shows `200` from the service. `GET /api/v1/payments` lists the payment as `SUCCEEDED`, product `bladiq` |
-| 2.2 | In the Stripe Dashboard, open that event and click **Resend** | `200` with `"duplicate":true`. Still one journal entry for the payment |
+| 2.2 | Resend the event: from the Dashboard (open the event, **Resend**), or from the CLI with `stripe events resend <evt_id>` | `200`. Still one journal entry for the payment. Checked locally with the CLI on 2026-12-29: `200`, journal entries unchanged. The CLI does not print the body, so `"duplicate":true` must be checked in the service's logs or the inbox |
 | 2.3 | Refund part of the payment in the Dashboard | Payment becomes `PARTIALLY_REFUNDED`, `refundedAmount` matches, a second journal entry appears |
 | 2.4 | Refund the rest | Payment `REFUNDED`. `GET /api/v1/ledger/accounts`: `assets:stripe:balance` back to its value before 2.1 |
 | 2.5 | `stripe trigger payment_intent.payment_failed` | Payment `FAILED`, no journal entry |
-| 2.6 | `stripe trigger customer.created` | `200`; event `IGNORED` in `GET /api/v1/inbox/events?status=IGNORED` |
+| 2.6 | `stripe trigger customer.created` | `200`; event `IGNORED` in `GET /api/v1/inbox/events?status=IGNORED`. Only works if `customer.created` is in the `stripe listen --events` list: the CLI does not forward events that are not listed, so nothing reaches the service |
 | 2.7 | Trigger a payment without `metadata.product` | Booked to `revenue:unassigned` |
 
 ## 3. Webhook security
@@ -79,5 +79,5 @@ Record for each case: date, environment, result (pass/fail), notes.
 |---|---|---|
 | 7.1 | `./scripts/kind-up.sh` | Postgres and 2 app pods `Running` and `Ready` |
 | 7.2 | Port-forward and run `./scripts/smoke-test.sh` | `OK` |
-| 7.3 | `kubectl -n payments delete pod <one app pod>` while sending events in a loop | No failed requests; the replacement pod becomes ready |
+| 7.3 | Start a load generator **inside the cluster** (a pod outside the `payments` namespace that loops over `curl` against `http://payments-ledger-service.payments.svc`), then `kubectl -n payments delete pod <one app pod>` | No failed requests; the replacement pod becomes ready. A port-forward cannot be used for this: it is tied to one pod, and deleting that pod breaks it. The load above only reads (GET), so webhooks are not covered by it |
 | 7.4 | `kubectl -n payments set image deployment/payments-ledger-service app=payments-ledger-service:does-not-exist` | Rollout does not complete, old pods keep serving; `kubectl rollout undo` restores it |
