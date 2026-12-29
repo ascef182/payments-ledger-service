@@ -12,8 +12,9 @@ import java.util.Map;
  * Pure comparison logic, kept free of I/O so it is easy to unit test.
  *
  * <p>For each payment intent in the report we add up the {@code charge} rows (money in) and
- * the {@code refund} rows (money out, negative in the report) and compare them with what the
- * ledger recorded for the same payment.
+ * the {@code refund} rows (money out) and compare them with what the ledger recorded for the
+ * same payment. Amounts are compared in the currency the customer paid, which is the currency
+ * the ledger stores; settlement-currency totals are kept separately in the report.
  */
 final class ReconciliationMatcher {
 
@@ -28,13 +29,15 @@ final class ReconciliationMatcher {
             if (row.paymentIntentId() == null) {
                 continue;
             }
-            Aggregate agg = provider.computeIfAbsent(row.paymentIntentId(), k -> new Aggregate(row.currency()));
+            Aggregate agg = provider.computeIfAbsent(row.paymentIntentId(), k -> new Aggregate(row.customerCurrency()));
             switch (row.category()) {
-                case "charge", "payment" -> agg.charged += row.gross();
-                case "refund", "payment_refund" -> agg.refunded += -row.gross();
+                case "charge", "payment" -> agg.charged += row.customerAmount();
+                // Refund rows are negative in the report, but the sign is not relied on: the amount is
+                // what the customer got back, so its magnitude is what counts.
+                case "refund", "payment_refund" -> agg.refunded += Math.abs(row.customerAmount());
                 default -> { }
             }
-            if (!agg.currency.equals(row.currency())) {
+            if (!agg.currency.equals(row.customerCurrency())) {
                 agg.mixedCurrency = true;
             }
         }

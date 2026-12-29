@@ -69,4 +69,48 @@ class StripeBalanceReportParserTest {
                 """);
         assertThat(rows.getFirst().createdAt()).isEqualTo(Instant.parse("2026-12-01T10:00:00Z"));
     }
+
+    @Test
+    void keepsTheCustomerCurrencyWhenTheReportHasIt() {
+        var rows = parse("""
+                balance_transaction_id,currency,gross,fee,reporting_category,payment_intent_id,customer_facing_amount,customer_facing_currency
+                txn_1,brl,113.58,7.19,charge,pi_usd,20.00,usd
+                txn_2,brl,-45.43,0.00,refund,pi_usd,-8.00,usd
+                """);
+        assertThat(rows.get(0).currency()).isEqualTo("BRL");
+        assertThat(rows.get(0).gross()).isEqualTo(11358);
+        assertThat(rows.get(0).customerCurrency()).isEqualTo("USD");
+        assertThat(rows.get(0).customerAmount()).isEqualTo(2000);
+        assertThat(rows.get(1).customerAmount()).isEqualTo(-800);
+    }
+
+    @Test
+    void fallsBackToTheSettlementColumnsWithoutCustomerColumns() {
+        var row = parse("""
+                balance_transaction_id,currency,gross,fee,reporting_category,payment_intent_id
+                txn_1,usd,50.00,1.75,charge,pi_1
+                """).getFirst();
+        assertThat(row.customerCurrency()).isEqualTo("USD");
+        assertThat(row.customerAmount()).isEqualTo(5000);
+    }
+
+    @Test
+    void fallsBackPerRowWhenTheCustomerCellIsEmpty() {
+        var row = parse("""
+                balance_transaction_id,currency,gross,fee,reporting_category,payment_intent_id,customer_facing_amount,customer_facing_currency
+                txn_1,usd,50.00,1.75,charge,pi_1,,
+                """).getFirst();
+        assertThat(row.customerCurrency()).isEqualTo("USD");
+        assertThat(row.customerAmount()).isEqualTo(5000);
+    }
+
+    @Test
+    void requiresTheCustomerAmountForARowPaidInAnotherCurrency() {
+        assertThatThrownBy(() -> parse("""
+                balance_transaction_id,currency,gross,fee,reporting_category,payment_intent_id,customer_facing_currency
+                txn_1,brl,113.58,7.19,charge,pi_1,usd
+                """))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("customer_facing_amount is required");
+    }
 }

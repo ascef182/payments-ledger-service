@@ -53,4 +53,33 @@ class ReconciliationMatcherTest {
         assertThat(items.getFirst().status()).isEqualTo(ReconciliationStatus.AMOUNT_MISMATCH);
         assertThat(items.getFirst().detail()).contains("currency");
     }
+
+    @Test
+    void matchesAUsdPaymentSettledInBrl() {
+        var p = payment("pi_usd_brl", 2000, 800);
+        var items = ReconciliationMatcher.match(
+                List.of(new ProviderTransaction("t1", "charge", "BRL", 11358, 719, "pi_usd_brl", Instant.EPOCH, 2000, "USD"),
+                        new ProviderTransaction("t2", "refund", "BRL", -45430, 0, "pi_usd_brl", Instant.EPOCH, -800, "USD")),
+                Map.of("pi_usd_brl", p), List.of(p));
+        assertThat(items.getFirst().status()).isEqualTo(ReconciliationStatus.MATCHED);
+        assertThat(items.getFirst().currency()).isEqualTo("USD");
+    }
+
+    @Test
+    void refundMagnitudeDoesNotDependOnTheSign() {
+        var p = payment("pi_sign", 5000, 2000);
+        var positive = ReconciliationMatcher.match(
+                List.of(row("pi_sign", "charge", 5000), row("pi_sign", "refund", 2000)),
+                Map.of("pi_sign", p), List.of(p));
+        assertThat(positive.getFirst().status()).isEqualTo(ReconciliationStatus.MATCHED);
+    }
+
+    @Test
+    void comparesInTheCustomerCurrencyNotTheSettlement() {
+        var p = payment("pi_brl_fee", 5000, 0);
+        var items = ReconciliationMatcher.match(
+                List.of(new ProviderTransaction("t", "charge", "BRL", 27000, 1200, "pi_brl_fee", Instant.EPOCH, 5000, "USD")),
+                Map.of("pi_brl_fee", p), List.of(p));
+        assertThat(items.getFirst().status()).isEqualTo(ReconciliationStatus.MATCHED);
+    }
 }

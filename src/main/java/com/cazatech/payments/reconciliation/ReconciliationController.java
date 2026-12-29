@@ -37,7 +37,9 @@ class ReconciliationController {
 
     @PostMapping(consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     @ResponseStatus(HttpStatus.CREATED)
-    @Operation(summary = "Upload a Stripe itemized balance report (CSV) and compare it with the ledger")
+    @Operation(summary = "Upload a Stripe itemized balance report (CSV) and compare it with the ledger",
+            description = "Items are compared in the currency the customer paid (customer_facing_amount when the "
+                    + "report has it). Totals are in the settlement currency; see totalsBasis.")
     ReconciliationReport upload(@RequestPart("file") MultipartFile file,
                                 @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) Instant from,
                                 @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) Instant to)

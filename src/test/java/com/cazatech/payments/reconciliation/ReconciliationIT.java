@@ -54,6 +54,29 @@ class ReconciliationIT extends IntegrationTest {
     }
 
     @Test
+    void matchesAUsdPaymentWhoseReportIsInBrl() throws Exception {
+        sendWebhook(paymentSucceeded("evt_brl_1", "pi_usd_brl", 2000, "usd", "bladiq"));
+        sendWebhook(chargeRefunded("evt_brl_2", "pi_usd_brl", 2000, 800, "usd"));
+
+        String csv = """
+                balance_transaction_id,created_utc,currency,gross,fee,net,reporting_category,payment_intent_id,customer_facing_amount,customer_facing_currency
+                txn_b1,2020-01-01 10:00:00,brl,113.58,7.19,106.39,charge,pi_usd_brl,20.00,usd
+                txn_b2,2020-01-01 11:00:00,brl,-45.43,0.00,-45.43,refund,pi_usd_brl,-8.00,usd
+                """;
+        var file = new MockMultipartFile("file", "balance_brl.csv", "text/csv", csv.getBytes());
+
+        mvc.perform(multipart("/api/v1/reconciliations").file(file)
+                        .param("from", "2000-01-01T00:00:00Z").param("to", "2100-01-01T00:00:00Z")
+                        .header("X-API-Key", ADMIN_KEY))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.counts.MATCHED").value(1))
+                .andExpect(jsonPath("$.counts.AMOUNT_MISMATCH").value(0))
+                .andExpect(jsonPath("$.totalsBasis").value("settlement"))
+                .andExpect(jsonPath("$.totals.BRL.gross").value(6815))
+                .andExpect(jsonPath("$.items[?(@.providerPaymentId == 'pi_usd_brl')].currency").value("USD"));
+    }
+
+    @Test
     void aBadReportIsRejectedWithAClearMessage() throws Exception {
         var file = new MockMultipartFile("file", "bad.csv", "text/csv", "id,amount\n1,2\n".getBytes());
         mvc.perform(multipart("/api/v1/reconciliations").file(file).header("X-API-Key", ADMIN_KEY))

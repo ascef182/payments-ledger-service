@@ -83,6 +83,7 @@ class ReconciliationRepository {
                             rs.getInt("provider_rows"),
                             counts,
                             totals,
+                            ReconciliationReport.TOTALS_BASIS,
                             items(id),
                             instant(rs.getObject("created_at", OffsetDateTime.class)));
                 })
