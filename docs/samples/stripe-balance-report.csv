@@ -1,0 +1,5 @@
+balance_transaction_id,created_utc,available_on_utc,currency,gross,fee,net,reporting_category,source_id,payment_intent_id,description
+txn_1QaA01,2026-12-01 14:02:11,2026-12-03 00:00:00,usd,49.00,1.72,47.28,charge,ch_demo_1,pi_demo_1,Bladiq Pro monthly
+txn_1QaA02,2026-12-02 09:15:40,2026-12-04 00:00:00,usd,-10.00,0.00,-10.00,refund,re_demo_1,pi_demo_1,Partial refund
+txn_1QaA03,2026-12-02 18:40:03,2026-12-04 00:00:00,usd,129.00,4.04,124.96,charge,ch_demo_2,pi_demo_2,DrAgenda clinic plan
+txn_1QaA04,2026-12-05 00:00:00,2026-12-05 00:00:00,usd,-160.00,0.00,-160.00,payout,po_demo_1,,Payout to bank
