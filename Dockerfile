@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1.7
 
 # ---- Build stage: compile and package with the Maven wrapper -----------------
-FROM eclipse-temurin:21-jdk-alpine AS build
+FROM eclipse-temurin:25-jdk-alpine AS build
 WORKDIR /workspace
 
 # Dependencies first, so this layer is cached until pom.xml changes.
@@ -15,7 +15,7 @@ RUN --mount=type=cache,target=/root/.m2 ./mvnw -B -q -DskipTests package \
  && java -Djarmode=tools -jar target/payments-ledger-service-*.jar extract --layers --launcher --destination target/extracted
 
 # ---- Runtime stage: small JRE image, non-root, layered for fast pulls ---------
-FROM eclipse-temurin:21-jre-alpine AS runtime
+FROM eclipse-temurin:25-jre-alpine AS runtime
 WORKDIR /app
 
 RUN addgroup -S app && adduser -S -G app -u 10001 app
