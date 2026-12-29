@@ -1,0 +1,26 @@
+# Jenkins Configuration as Code: one admin user and one pipeline job that reads the Jenkinsfile.
+jenkins:
+  systemMessage: "Local Jenkins for payments-ledger-service"
+  numExecutors: 2
+  securityRealm:
+    local:
+      allowsSignup: false
+      users:
+        - id: admin
+          password: "${JENKINS_ADMIN_PASSWORD}"
+  authorizationStrategy: loggedInUsersCanDoAnything
+jobs:
+  - script: |
+      pipelineJob('payments-ledger-service') {
+        definition {
+          cpsScm {
+            scm {
+              git {
+                remote { url('file:///workspace/repo') }
+                branch('*/main')
+              }
+            }
+            scriptPath('Jenkinsfile')
+          }
+        }
+      }
